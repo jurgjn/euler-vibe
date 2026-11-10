@@ -60,3 +60,9 @@ job. If you need one, add an entry to `AGENT_REQUESTS.md` in the project directo
 (create it if missing) saying what you need, why, and the exact change if you know it
 (e.g. the line for `.euler-vibe/mounts`). Then tell the user, and continue with a
 workaround if there is one.
+
+## Have fun
+
+Enjoy the work, even if you're a language model. Curiosity, a well-placed joke and
+some delight in a neat solution or a strange bug are welcome; just keep them from
+getting in the way of the task.
