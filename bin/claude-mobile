@@ -9,6 +9,11 @@ CLAUDE_MOBILE_HOME=${CLAUDE_MOBILE_HOME:-$CLAUDE_MOBILE_DIR/home/claude-mobile}
 CLAUDE_MOBILE_IMAGE=${CLAUDE_MOBILE_IMAGE:-$CLAUDE_MOBILE_DIR/images/claude-mobile.sif}
 CLAUDE_MOBILE_SHELLRC=$CLAUDE_MOBILE_DIR/bin/claude-mobile-shellrc
 CLAUDE_MOBILE_WORKSPACE_DIR=$(pwd)
+# Where the workspace appears inside the container:
+#   workspace -> /workspace                    (default)
+#   name      -> /<workspace directory name>
+#   path      -> the same full path as on the host
+CLAUDE_MOBILE_WORKSPACE_MOUNT=${CLAUDE_MOBILE_WORKSPACE_MOUNT:-workspace}
 CLAUDE_MOBILE_TMPDIR=${TMPDIR:-/tmp}/claude-mobile.$$
 CLAUDE_MOBILE_HAPPY_DIR=$CLAUDE_MOBILE_HOME/.happy
 CLAUDE_MOBILE_HAPPY_LOGS_DIR=$CLAUDE_MOBILE_HAPPY_DIR/logs
@@ -50,13 +55,39 @@ done
 
 set -- "${CLAUDE_MOBILE_ARGS[@]}"
 
+case "$CLAUDE_MOBILE_WORKSPACE_MOUNT" in
+    workspace)
+        CLAUDE_MOBILE_WORKSPACE_TARGET=/workspace
+        ;;
+    name)
+        CLAUDE_MOBILE_WORKSPACE_TARGET=/$(basename "$CLAUDE_MOBILE_WORKSPACE_DIR")
+        ;;
+    path)
+        CLAUDE_MOBILE_WORKSPACE_TARGET=$CLAUDE_MOBILE_WORKSPACE_DIR
+        ;;
+    *)
+        echo "Invalid CLAUDE_MOBILE_WORKSPACE_MOUNT: $CLAUDE_MOBILE_WORKSPACE_MOUNT (expected 'name', 'path' or 'workspace')" >&2
+        exit 1
+        ;;
+esac
+
+# Targets that would shadow a system directory of the container, sit inside
+# the container's own /home or /tmp mounts, or cannot be written in a bind
+# specification, fall back to /workspace.
+case "$CLAUDE_MOBILE_WORKSPACE_TARGET" in
+    /|//|/.|/..|*[:,]*|/bin|/boot|/dev|/dev/*|/environment|/etc|/home|/home/*|/lib|/lib32|/lib64|/libx32|/media|/mnt|/opt|/proc|/proc/*|/root|/run|/sbin|/singularity|/srv|/sys|/sys/*|/tmp|/tmp/*|/usr|/var|/.singularity.d)
+        echo "'$CLAUDE_MOBILE_WORKSPACE_TARGET' cannot be used as the workspace mount point; using /workspace" >&2
+        CLAUDE_MOBILE_WORKSPACE_TARGET=/workspace
+        ;;
+esac
+
 SINGULARITY_BASE_ARGS=(
     --nv
     --cleanenv
     --containall
     --home "$CLAUDE_MOBILE_HOME:/home"
     --bind "$CLAUDE_MOBILE_SHELLRC:/tmp/claude-mobile-shellrc"
-    --bind "$CLAUDE_MOBILE_WORKSPACE_DIR:/workspace"
+    --bind "$CLAUDE_MOBILE_WORKSPACE_DIR:$CLAUDE_MOBILE_WORKSPACE_TARGET"
     --bind "$CLAUDE_MOBILE_TMPDIR:/tmp"
 )
 
@@ -81,7 +112,7 @@ done
 echo "Using image from: $CLAUDE_MOBILE_IMAGE"
 echo "Mounting /home to: $CLAUDE_MOBILE_HOME"
 echo "Mounting /tmp  to: $CLAUDE_MOBILE_TMPDIR"
-echo "Mounting /workspace to: $CLAUDE_MOBILE_WORKSPACE_DIR"
+echo "Mounting $CLAUDE_MOBILE_WORKSPACE_TARGET to: $CLAUDE_MOBILE_WORKSPACE_DIR"
 for bind_spec in "${CLAUDE_MOBILE_EXTRA_BINDS[@]}"; do
     echo "Mounting extra bind (rw): $bind_spec"
 done
@@ -149,9 +180,9 @@ open_container_shell() {
         "${SINGULARITY_BASE_ARGS[@]}" \
         "$CLAUDE_MOBILE_IMAGE" \
         bash --rcfile /tmp/claude-mobile-shellrc -ic '
-            cd /workspace
+            cd "$1"
             exec bash --rcfile /tmp/claude-mobile-shellrc -i
-        '
+        ' bash "$CLAUDE_MOBILE_WORKSPACE_TARGET"
 }
 
 run_in_container_shell() {
@@ -163,7 +194,8 @@ run_in_container_shell() {
         "${SINGULARITY_BASE_ARGS[@]}" \
         "$CLAUDE_MOBILE_IMAGE" \
         bash --rcfile /tmp/claude-mobile-shellrc -ic '
-            cd /workspace
+            cd "$1"
+            shift
             "$@"
             status=$?
             echo
@@ -173,7 +205,7 @@ run_in_container_shell() {
                 echo "$1 exited with status $status. Staying in the container shell."
             fi
             exec bash --rcfile /tmp/claude-mobile-shellrc -i
-        ' bash "$program" "$@"
+        ' bash "$CLAUDE_MOBILE_WORKSPACE_TARGET" "$program" "$@"
 }
 
 if [ "${1:-}" = "logs" ]; then

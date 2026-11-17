@@ -48,14 +48,16 @@ singularity build images/claude-mobile.sif images/claude-mobile.def
 
 For an interactive setup, run `claude-launch`: an arrow-key menu that lets you pick the workspace, the home directory (persistent auth/session state), add read-only / read-write directories (with Tab completion) the agent may access, review the sandbox, and launch it. It just assembles the flags below and calls `claude-mobile`. Changing the home directory sets `CLAUDE_MOBILE_HOME` for the launched session, so you can keep isolated homes (separate logins, history, and Claude installs) per project or experiment.
 
-Setups you use often can be saved instead of retyped. **Save current config** stores the whole sandbox (workspace, home, mode, and every read-only / read-write bind) under a name you choose; **Reuse a saved config** lists them as `name (workspace)` and repopulates every field, so you can go straight to Launch. Saving over an existing name asks first, and defaults to keeping what is already there. Configs live in `${XDG_CONFIG_HOME:-~/.config}/claude-launch/configs` — a central directory, independent of the workspace — and can be moved to a shared location with `CLAUDE_LAUNCH_CONFIG_DIR`.
+The workspace is mounted inside the container at `/workspace` by default. **Change workspace mount point** offers two alternatives: `/<workspace directory name>` (e.g. `~/projects/my_proj` appears as `/my_proj`, so each project gets its own path and its own Claude session history), or the same full path as on the host (so absolute host paths inside the workspace keep working). Outside the launcher, set `CLAUDE_MOBILE_WORKSPACE_MOUNT` to `workspace` (default), `name` or `path`. A mount point that would shadow a container system directory or sit inside the container's `/home` or `/tmp` (`/usr`, `/tmp/x`, …) falls back to `/workspace`.
+
+Setups you use often can be saved instead of retyped. **Save current config** stores the whole sandbox (workspace, mount point, home, mode, and every read-only / read-write bind) under a name you choose; **Reuse a saved config** lists them as `name (workspace)` and repopulates every field, so you can go straight to Launch. Saving over an existing name asks first, and defaults to keeping what is already there. Configs live in `${XDG_CONFIG_HOME:-~/.config}/claude-launch/configs` — a central directory, independent of the workspace — and can be moved to a shared location with `CLAUDE_LAUNCH_CONFIG_DIR`.
 
 To run directly:
 ```
 claude-mobile
 ```
 
-`claude-mobile` runs [Claude Code](https://www.npmjs.com/package/@anthropic-ai/claude-code) with the same `singularity` flags, GPU access, and `/home`, `/tmp`, `/workspace` mounts as `codex-mobile`. By default it starts `claude` directly (with `--dangerously-skip-permissions`, since the in-container sandbox does not run inside apptainer); Claude's own remote/web control can be used to attach from elsewhere.
+`claude-mobile` runs [Claude Code](https://www.npmjs.com/package/@anthropic-ai/claude-code) with the same `singularity` flags, GPU access, and `/home`, `/tmp` mounts as `codex-mobile`; the workspace is mounted at `/workspace` (or `/<directory name>`, or its full host path; see above). By default it starts `claude` directly (with `--dangerously-skip-permissions`, since the in-container sandbox does not run inside apptainer); Claude's own remote/web control can be used to attach from elsewhere.
 
 The same image also bundles Happy CLI `1.1.8` (proxy-patched as above), so a Happy-controlled session is available too:
 ```

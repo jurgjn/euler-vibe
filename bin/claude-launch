@@ -17,6 +17,8 @@ CLAUDE_MOBILE_IMAGE=${CLAUDE_MOBILE_IMAGE:-$CLAUDE_LAUNCH_DIR/images/claude-mobi
 CLAUDE_LAUNCH_CONFIG_DIR=${CLAUDE_LAUNCH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/claude-launch/configs}
 
 WORKSPACE=$(pwd)
+WORKSPACE_MOUNT=${CLAUDE_MOBILE_WORKSPACE_MOUNT:-workspace}   # workspace | name | path
+case "$WORKSPACE_MOUNT" in name|path|workspace) ;; *) WORKSPACE_MOUNT=workspace ;; esac
 MODE=claude            # claude | happy | shell
 RW_BINDS=()
 RO_BINDS=()
@@ -194,6 +196,22 @@ menu_select() {
 
 # --- screens ---------------------------------------------------------------
 
+# Where the workspace appears inside the container. Mirrors the rule in
+# bin/claude-mobile, which is the one that actually applies it.
+workspace_target() {
+    local t
+    case "$WORKSPACE_MOUNT" in
+        name) t=/$(basename "$WORKSPACE") ;;
+        path) t=$WORKSPACE ;;
+        *) t=/workspace ;;
+    esac
+    case "$t" in
+        /|//|/.|/..|*[:,]*|/bin|/boot|/dev|/dev/*|/environment|/etc|/home|/home/*|/lib|/lib32|/lib64|/libx32|/media|/mnt|/opt|/proc|/proc/*|/root|/run|/sbin|/singularity|/srv|/sys|/sys/*|/tmp|/tmp/*|/usr|/var|/.singularity.d)
+            t=/workspace ;;
+    esac
+    printf '%s' "$t"
+}
+
 # Same information, minus the box, the blank spacers and the ↳ hints. Used
 # automatically when the full header plus the menu would not fit on screen.
 # Print a bind list, trimmed to HEADER_BIND_CAP entries when space is tight.
@@ -219,7 +237,7 @@ print_binds() {
 render_header_compact() {
     printf '  %s● claude-launch%s  %s·%s  %s%s%s%s\n' \
         "$BOLD$GREEN" "$RST" "$DIM" "$RST" "$GREEN" "$MODE" "$RST" "$EL"
-    printf '  %sWorkspace%s %s%s%s%s\n' "$BOLD" "$RST" "$YELLOW" "$WORKSPACE" "$RST" "$EL"
+    printf '  %sWorkspace%s %s%s%s %s→ %s%s%s\n' "$BOLD" "$RST" "$YELLOW" "$WORKSPACE" "$RST" "$DIM" "$(workspace_target)" "$RST" "$EL"
     printf '  %sHome%s      %s%s%s%s\n' "$BOLD" "$RST" "$CYAN" "$CLAUDE_MOBILE_HOME" "$RST" "$EL"
     printf '  %sRead-write dirs%s%s\n' "$BOLD" "$RST" "$EL"
     print_binds "$GREEN" "${RW_BINDS[@]}"
@@ -239,7 +257,7 @@ render_header() {
     printf '  %sMode%s       %s%s%s%s\n' "$BOLD" "$RST" "$GREEN" "$MODE" "$RST" "$EL"
     printf '%s\n' "$EL"
     printf '  %sWorkspace%s  %s%s%s%s\n' "$BOLD" "$RST" "$YELLOW" "$WORKSPACE" "$RST" "$EL"
-    printf '             %s↳ Claude runs here and can read & edit files%s%s\n' "$DIM" "$RST" "$EL"
+    printf '             %s↳ Claude runs here and can read & edit files; mounted at %s%s%s\n' "$DIM" "$(workspace_target)" "$RST" "$EL"
     printf '%s\n' "$EL"
     printf '  %sHome%s       %s%s%s%s\n' "$BOLD" "$RST" "$CYAN" "$CLAUDE_MOBILE_HOME" "$RST" "$EL"
     printf '             %s↳ persistent auth, config & session state (container /home)%s%s\n' "$DIM" "$RST" "$EL"
@@ -275,6 +293,7 @@ review_command() {
     printf '  %sWould launch:%s%s\n' "$BOLD" "$RST" "$EL"
     printf '    %scd %s%s%s\n' "$DIM" "$WORKSPACE" "$RST" "$EL"
     printf '    %sCLAUDE_MOBILE_HOME=%s%s \\%s\n' "$DIM" "$CLAUDE_MOBILE_HOME" "$RST" "$EL"
+    printf '    %sCLAUDE_MOBILE_WORKSPACE_MOUNT=%s%s \\%s\n' "$DIM" "$WORKSPACE_MOUNT" "$RST" "$EL"
     printf '    %s%s%s' "$CYAN" "$CLAUDE_MOBILE" "$RST"
     while IFS= read -r a; do printf ' %q' "$a"; done < <(build_cmd_args)
     printf '%s\n%s\n' "$EL" "$EL"
@@ -295,6 +314,19 @@ remove_bind() {
         cancel) return ;;
         w:*) local idx=${entry#w:}; unset 'RW_BINDS[idx]'; RW_BINDS=("${RW_BINDS[@]}") ;;
         r:*) local idx=${entry#r:}; unset 'RO_BINDS[idx]'; RO_BINDS=("${RO_BINDS[@]}") ;;
+    esac
+}
+
+change_workspace_mount() {
+    case "$WORKSPACE_MOUNT" in name) MENU_DEFAULT=1 ;; path) MENU_DEFAULT=2 ;; esac
+    menu_select "Where should the workspace appear inside the container?" \
+        "/workspace  — the same fixed path for every workspace (default)" \
+        "$(WORKSPACE_MOUNT=name workspace_target)  — the workspace directory name" \
+        "$(WORKSPACE_MOUNT=path workspace_target)  — the same full path as on the host"
+    case "${MENU_CHOICE}" in
+        0) WORKSPACE_MOUNT=workspace ;;
+        1) WORKSPACE_MOUNT=name ;;
+        2) WORKSPACE_MOUNT=path ;;
     esac
 }
 
@@ -343,6 +375,7 @@ launch() {
     # Pass the chosen home through to claude-mobile, which reads it as
     # ${CLAUDE_MOBILE_HOME:-<default>} and binds it to the container's /home.
     export CLAUDE_MOBILE_HOME
+    export CLAUDE_MOBILE_WORKSPACE_MOUNT=$WORKSPACE_MOUNT
     cd "$WORKSPACE"
     exec "$CLAUDE_MOBILE" "${args[@]}"
 }
@@ -389,7 +422,7 @@ config_is_valid() {
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
             ''|'#'*) ;;
-            WORKSPACE=*|MODE=*|CLAUDE_MOBILE_HOME=*|'RW_BINDS=('*|'RO_BINDS=('*) ;;
+            WORKSPACE=*|WORKSPACE_MOUNT=*|MODE=*|CLAUDE_MOBILE_HOME=*|'RW_BINDS=('*|'RO_BINDS=('*) ;;
             *) return 1 ;;
         esac
     done < "$1"
@@ -404,6 +437,7 @@ save_config_file() {
         printf '# claude-launch config: %s\n' "$name"
         printf '# saved %s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
         printf 'WORKSPACE=%q\n' "$WORKSPACE"
+        printf 'WORKSPACE_MOUNT=%q\n' "$WORKSPACE_MOUNT"
         printf 'MODE=%q\n' "$MODE"
         printf 'CLAUDE_MOBILE_HOME=%q\n' "$CLAUDE_MOBILE_HOME"
         printf 'RW_BINDS=('; for b in "${RW_BINDS[@]}"; do printf ' %q' "$b"; done; printf ' )\n'
@@ -471,8 +505,9 @@ reuse_config() {
         return
     fi
     # Reset first so a config that omits a key doesn't inherit the current one.
-    RW_BINDS=(); RO_BINDS=()
+    RW_BINDS=(); RO_BINDS=(); WORKSPACE_MOUNT=workspace
     . "$f"
+    case "$WORKSPACE_MOUNT" in name|path|workspace) ;; *) WORKSPACE_MOUNT=workspace ;; esac
     case "$MODE" in claude|happy|shell) ;; *) MODE=claude ;; esac
     render_header
     printf '  %s✓ Loaded config %s%s%s — press Launch when ready%s\n' "$GREEN" "$BOLD" "$name" "$RST" "$EL"
@@ -499,6 +534,7 @@ while true; do
         "Add read-write directory" \
         "Add read-only directory" \
         "Change workspace directory" \
+        "Change workspace mount point (/workspace, /<name> or full path)" \
         "Change home directory (persistent auth/session state)" \
         "Remove an extra bind" \
         "Change mode (claude / happy / shell)" \
@@ -511,14 +547,15 @@ while true; do
         0) if src=$(prompt_dir "Read-write directory"); then RW_BINDS+=("$(prompt_dest "$src")"); fi ;;
         1) if src=$(prompt_dir "Read-only directory"); then RO_BINDS+=("$(prompt_dest "$src")"); fi ;;
         2) if ws=$(prompt_dir "Workspace directory"); then WORKSPACE=$ws; fi ;;
-        3) if hd=$(prompt_dir "Home directory" allow-missing); then CLAUDE_MOBILE_HOME=$hd; fi ;;
-        4) remove_bind ;;
-        5) change_mode ;;
-        6) reuse_config ;;
-        7) save_config ;;
-        8) review_command ;;
-        9) launch ;;
-        10|-2) cls; printf '%s  Bye.%s\n' "$DIM" "$RST"; exit 0 ;;
+        3) change_workspace_mount ;;
+        4) if hd=$(prompt_dir "Home directory" allow-missing); then CLAUDE_MOBILE_HOME=$hd; fi ;;
+        5) remove_bind ;;
+        6) change_mode ;;
+        7) reuse_config ;;
+        8) save_config ;;
+        9) review_command ;;
+        10) launch ;;
+        11|-2) cls; printf '%s  Bye.%s\n' "$DIM" "$RST"; exit 0 ;;
         *) : ;;
     esac
 done
