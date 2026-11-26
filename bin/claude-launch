@@ -20,6 +20,8 @@ WORKSPACE=$(pwd)
 WORKSPACE_MOUNT=${CLAUDE_MOBILE_WORKSPACE_MOUNT:-workspace}   # workspace | name | path
 case "$WORKSPACE_MOUNT" in name|path|workspace) ;; *) WORKSPACE_MOUNT=workspace ;; esac
 MODE=claude            # claude | happy | shell
+OVERLAY=${CLAUDE_MOBILE_OVERLAY:-off}   # off | workspace | <path to .img>
+case "$OVERLAY" in ""|none|0|no) OVERLAY=off ;; on|1|yes) OVERLAY=workspace ;; esac
 RW_BINDS=()
 RO_BINDS=()
 
@@ -61,9 +63,9 @@ header_lines() {
     [ "$rw" -gt 0 ] || rw=1
     [ "$ro" -gt 0 ] || ro=1
     if [ "${HEADER_COMPACT:-0}" -eq 1 ]; then
-        printf '%s' $((6 + rw + ro))
+        printf '%s' $((7 + rw + ro))
     else
-        printf '%s' $((15 + rw + ro))
+        printf '%s' $((18 + rw + ro))
     fi
 }
 
@@ -212,6 +214,23 @@ workspace_target() {
     printf '%s' "$t"
 }
 
+# Where the overlay image lives on the host, or empty when it is off. Mirrors
+# the rule in bin/claude-mobile.
+overlay_path() {
+    case "$OVERLAY" in
+        off) ;;
+        workspace) printf '%s' "$WORKSPACE/.euler-vibe/overlays/claude-mobile.img" ;;
+        *) printf '%s' "$OVERLAY" ;;
+    esac
+}
+
+overlay_label() {
+    local p; p=$(overlay_path)
+    if [ -z "$p" ]; then printf 'off'
+    elif [ -e "$p" ]; then printf '%s' "$p"
+    else printf '%s (will be created)' "$p"; fi
+}
+
 # Same information, minus the box, the blank spacers and the ↳ hints. Used
 # automatically when the full header plus the menu would not fit on screen.
 # Print a bind list, trimmed to HEADER_BIND_CAP entries when space is tight.
@@ -239,6 +258,7 @@ render_header_compact() {
         "$BOLD$GREEN" "$RST" "$DIM" "$RST" "$GREEN" "$MODE" "$RST" "$EL"
     printf '  %sWorkspace%s %s%s%s %s→ %s%s%s\n' "$BOLD" "$RST" "$YELLOW" "$WORKSPACE" "$RST" "$DIM" "$(workspace_target)" "$RST" "$EL"
     printf '  %sHome%s      %s%s%s%s\n' "$BOLD" "$RST" "$CYAN" "$CLAUDE_MOBILE_HOME" "$RST" "$EL"
+    printf '  %sOverlay%s   %s%s%s%s\n' "$BOLD" "$RST" "$CYAN" "$(overlay_label)" "$RST" "$EL"
     printf '  %sRead-write dirs%s%s\n' "$BOLD" "$RST" "$EL"
     print_binds "$GREEN" "${RW_BINDS[@]}"
     printf '  %sRead-only dirs%s%s\n' "$BOLD" "$RST" "$EL"
@@ -260,7 +280,14 @@ render_header() {
     printf '             %s↳ Claude runs here and can read & edit files; mounted at %s%s%s\n' "$DIM" "$(workspace_target)" "$RST" "$EL"
     printf '%s\n' "$EL"
     printf '  %sHome%s       %s%s%s%s\n' "$BOLD" "$RST" "$CYAN" "$CLAUDE_MOBILE_HOME" "$RST" "$EL"
-    printf '             %s↳ persistent auth, config & session state (container /home)%s%s\n' "$DIM" "$RST" "$EL"
+    if [ "$OVERLAY" = off ]; then
+        printf '             %s↳ persistent auth, config & session state (container /home)%s%s\n' "$DIM" "$RST" "$EL"
+    else
+        printf '             %s↳ login & session state only (.claude); the rest of $HOME is in the overlay%s%s\n' "$DIM" "$RST" "$EL"
+    fi
+    printf '%s\n' "$EL"
+    printf '  %sOverlay%s    %s%s%s%s\n' "$BOLD" "$RST" "$CYAN" "$(overlay_label)" "$RST" "$EL"
+    printf '             %s↳ one image file holding envs & installs, instead of many small files%s%s\n' "$DIM" "$RST" "$EL"
     printf '%s\n' "$EL"
     printf '  %sRead-write dirs%s  %s(Claude can read & write files here)%s%s\n' "$BOLD" "$RST" "$DIM" "$RST" "$EL"
     if [ ${#RW_BINDS[@]} -eq 0 ]; then
@@ -294,6 +321,7 @@ review_command() {
     printf '    %scd %s%s%s\n' "$DIM" "$WORKSPACE" "$RST" "$EL"
     printf '    %sCLAUDE_MOBILE_HOME=%s%s \\%s\n' "$DIM" "$CLAUDE_MOBILE_HOME" "$RST" "$EL"
     printf '    %sCLAUDE_MOBILE_WORKSPACE_MOUNT=%s%s \\%s\n' "$DIM" "$WORKSPACE_MOUNT" "$RST" "$EL"
+    printf '    %sCLAUDE_MOBILE_OVERLAY=%s%s \\%s\n' "$DIM" "$OVERLAY" "$RST" "$EL"
     printf '    %s%s%s' "$CYAN" "$CLAUDE_MOBILE" "$RST"
     while IFS= read -r a; do printf ' %q' "$a"; done < <(build_cmd_args)
     printf '%s\n%s\n' "$EL" "$EL"
@@ -327,6 +355,25 @@ change_workspace_mount() {
         0) WORKSPACE_MOUNT=workspace ;;
         1) WORKSPACE_MOUNT=name ;;
         2) WORKSPACE_MOUNT=path ;;
+    esac
+}
+
+change_overlay() {
+    case "$OVERLAY" in off) ;; workspace) MENU_DEFAULT=1 ;; *) MENU_DEFAULT=2 ;; esac
+    menu_select "Keep envs and installs in a persistent overlay image (one file)?" \
+        "off  — no overlay; installs land as files in the home/workspace (default)" \
+        "workspace  — <workspace>/.euler-vibe/overlays/claude-mobile.img" \
+        "custom path  — pick where the image file lives"
+    case "${MENU_CHOICE}" in
+        0) OVERLAY=off ;;
+        1) OVERLAY=workspace ;;
+        2) local reply
+           show_cursor
+           read -e -r -p "$(printf '%sOverlay image file%s (Tab completes, empty to cancel): ' "$BOLD" "$RST")" reply || return 0
+           [ -n "$reply" ] || return 0
+           reply=$(expand_path "$reply")
+           if [ -d "$reply" ]; then reply=$reply/claude-mobile.img; fi
+           OVERLAY=$reply ;;
     esac
 }
 
@@ -376,6 +423,7 @@ launch() {
     # ${CLAUDE_MOBILE_HOME:-<default>} and binds it to the container's /home.
     export CLAUDE_MOBILE_HOME
     export CLAUDE_MOBILE_WORKSPACE_MOUNT=$WORKSPACE_MOUNT
+    export CLAUDE_MOBILE_OVERLAY=$OVERLAY
     cd "$WORKSPACE"
     exec "$CLAUDE_MOBILE" "${args[@]}"
 }
@@ -422,7 +470,7 @@ config_is_valid() {
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
             ''|'#'*) ;;
-            WORKSPACE=*|WORKSPACE_MOUNT=*|MODE=*|CLAUDE_MOBILE_HOME=*|'RW_BINDS=('*|'RO_BINDS=('*) ;;
+            WORKSPACE=*|WORKSPACE_MOUNT=*|MODE=*|OVERLAY=*|CLAUDE_MOBILE_HOME=*|'RW_BINDS=('*|'RO_BINDS=('*) ;;
             *) return 1 ;;
         esac
     done < "$1"
@@ -439,6 +487,7 @@ save_config_file() {
         printf 'WORKSPACE=%q\n' "$WORKSPACE"
         printf 'WORKSPACE_MOUNT=%q\n' "$WORKSPACE_MOUNT"
         printf 'MODE=%q\n' "$MODE"
+        printf 'OVERLAY=%q\n' "$OVERLAY"
         printf 'CLAUDE_MOBILE_HOME=%q\n' "$CLAUDE_MOBILE_HOME"
         printf 'RW_BINDS=('; for b in "${RW_BINDS[@]}"; do printf ' %q' "$b"; done; printf ' )\n'
         printf 'RO_BINDS=('; for b in "${RO_BINDS[@]}"; do printf ' %q' "$b"; done; printf ' )\n'
@@ -505,8 +554,9 @@ reuse_config() {
         return
     fi
     # Reset first so a config that omits a key doesn't inherit the current one.
-    RW_BINDS=(); RO_BINDS=(); WORKSPACE_MOUNT=workspace
+    RW_BINDS=(); RO_BINDS=(); WORKSPACE_MOUNT=workspace; OVERLAY=off
     . "$f"
+    [ -n "$OVERLAY" ] || OVERLAY=off
     case "$WORKSPACE_MOUNT" in name|path|workspace) ;; *) WORKSPACE_MOUNT=workspace ;; esac
     case "$MODE" in claude|happy|shell) ;; *) MODE=claude ;; esac
     render_header
@@ -536,6 +586,7 @@ while true; do
         "Change workspace directory" \
         "Change workspace mount point (/workspace, /<name> or full path)" \
         "Change home directory (persistent auth/session state)" \
+        "Change overlay (keep envs/installs in one image file)" \
         "Remove an extra bind" \
         "Change mode (claude / happy / shell)" \
         "Reuse a saved config" \
@@ -549,13 +600,14 @@ while true; do
         2) if ws=$(prompt_dir "Workspace directory"); then WORKSPACE=$ws; fi ;;
         3) change_workspace_mount ;;
         4) if hd=$(prompt_dir "Home directory" allow-missing); then CLAUDE_MOBILE_HOME=$hd; fi ;;
-        5) remove_bind ;;
-        6) change_mode ;;
-        7) reuse_config ;;
-        8) save_config ;;
-        9) review_command ;;
-        10) launch ;;
-        11|-2) cls; printf '%s  Bye.%s\n' "$DIM" "$RST"; exit 0 ;;
+        5) change_overlay ;;
+        6) remove_bind ;;
+        7) change_mode ;;
+        8) reuse_config ;;
+        9) save_config ;;
+        10) review_command ;;
+        11) launch ;;
+        12|-2) cls; printf '%s  Bye.%s\n' "$DIM" "$RST"; exit 0 ;;
         *) : ;;
     esac
 done

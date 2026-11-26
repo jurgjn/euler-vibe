@@ -52,6 +52,21 @@ The workspace is mounted inside the container at `/workspace` by default. **Chan
 
 Setups you use often can be saved instead of retyped. **Save current config** stores the whole sandbox (workspace, mount point, home, mode, and every read-only / read-write bind) under a name you choose; **Reuse a saved config** lists them as `name (workspace)` and repopulates every field, so you can go straight to Launch. Saving over an existing name asks first, and defaults to keeping what is already there. Configs live in `${XDG_CONFIG_HOME:-~/.config}/claude-launch/configs` — a central directory, independent of the workspace — and can be moved to a shared location with `CLAUDE_LAUNCH_CONFIG_DIR`.
 
+### Overlay: keeping envs and installs out of the file-count quota
+
+Everything an agent installs otherwise lands as ordinary files on the cluster file system (a `.venv` is tens of thousands of files), and each one counts against the file-count quota. Two things keep that in check:
+
+- **Download caches go to `/tmp`.** The container shellrc points the uv, pip, npm and pixi caches at `/tmp` (local scratch), in every mode. The first install of a session downloads its packages again.
+- **Optional persistent overlay.** With an overlay, everything written outside the bind mounts (`/opt`, `/usr`, and `$HOME` apart from the login state) is stored in one sparse ext3 image file, which counts as a single file. Turn it on with **Change overlay** in `claude-launch` (saved in configs as `OVERLAY=`), with `claude-mobile --overlay-image FILE`, or with `CLAUDE_MOBILE_OVERLAY=workspace` (image at `<workspace>/.euler-vibe/overlays/claude-mobile.img`) or `CLAUDE_MOBILE_OVERLAY=FILE`. The image is created on first use with a size of `CLAUDE_MOBILE_OVERLAY_SIZE` (GiB, or e.g. `500M`, `1T`; default `50G`).
+
+In overlay mode:
+
+- `$CLAUDE_MOBILE_HOME` is no longer the whole container home. Only `.claude`, `.claude.json`, `.happy` and `.netrc` are mounted from it, so logins and session history are still shared; the rest of `$HOME` (`~/.cache`, `~/.local`, conda envs) lives in the overlay. `$HOME` inside the container is the same path as on the host rather than `/home`.
+- uv project environments go to `/opt/envs/<workspace name>` (`UV_PROJECT_ENVIRONMENT`) instead of `.venv` in the workspace. A workspace with several uv projects should give each its own: `UV_PROJECT_ENVIRONMENT=/opt/envs/<name> uv sync`.
+- [bin/claude-mobile-overlay.md](bin/claude-mobile-overlay.md) is mounted as `/etc/claude-code/CLAUDE.md`, telling Claude where environments and installs belong.
+
+Limits: the workspace itself is still a plain bind mount, so a venv created there by hand still counts; only one running container can have an overlay image open for writing; environments in the overlay are invisible to plain Slurm jobs (run the job through the container with `--overlay FILE:ro` once the session is closed); and an existing `.venv` is not migrated, so rebuild it in the overlay (`uv sync`) and delete the old one.
+
 To run directly:
 ```
 claude-mobile

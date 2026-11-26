@@ -7,6 +7,28 @@ export PS1='(claude-mobile) \w \$ '
 # a native build under ~/.local can, via `claude update` / the auto-updater.
 export PATH="$HOME/.local/bin:$PATH"
 
+# Download caches go to /tmp (the job's local scratch, bound by claude-mobile)
+# rather than to ~/.cache on the cluster file system, where they pile up as
+# hundreds of thousands of small files and count against the file-count quota.
+# The price: the first install of a session downloads its packages again.
+# UV_LINK_MODE=copy because /tmp and the environment are on different file
+# systems, so uv cannot hard-link out of its cache anyway.
+export UV_CACHE_DIR=/tmp/uv-cache
+export UV_LINK_MODE=copy
+export PIP_CACHE_DIR=/tmp/pip-cache
+export npm_config_cache=/tmp/npm-cache
+export PIXI_CACHE_DIR=/tmp/pixi-cache
+
+# Overlay mode (claude-mobile --overlay-image / CLAUDE_MOBILE_OVERLAY): keep
+# uv's project environment in the overlay image instead of a .venv full of
+# small files in the workspace. One environment per workspace by default; a
+# workspace with several uv projects should give each its own, e.g.
+#   UV_PROJECT_ENVIRONMENT=$CLAUDE_MOBILE_ENVS_DIR/<name> uv sync
+if [ -n "${CLAUDE_MOBILE_ENVS_DIR:-}" ]; then
+    mkdir -p "$CLAUDE_MOBILE_ENVS_DIR" 2>/dev/null || true
+    export UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT:-$CLAUDE_MOBILE_ENVS_DIR/${CLAUDE_MOBILE_ENV_NAME:-workspace}}
+fi
+
 # One-time bootstrap: if no native install exists yet, create one using the
 # bundled claude. Afterwards ~/.local/bin/claude shadows /usr/bin/claude and
 # updates work. Safe before login (it only downloads the build). Re-runs on the

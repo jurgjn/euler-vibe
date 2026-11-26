@@ -15,6 +15,14 @@ CLAUDE_MOBILE_WORKSPACE_DIR=$(pwd)
 #   path      -> the same full path as on the host
 CLAUDE_MOBILE_WORKSPACE_MOUNT=${CLAUDE_MOBILE_WORKSPACE_MOUNT:-workspace}
 CLAUDE_MOBILE_TMPDIR=${TMPDIR:-/tmp}/claude-mobile.$$
+# Persistent overlay image (see --overlay-image below):
+#   off / empty -> no overlay; /home is the whole of $CLAUDE_MOBILE_HOME   (default)
+#   workspace   -> <workspace>/.euler-vibe/overlays/claude-mobile.img
+#   <path>      -> that image file
+CLAUDE_MOBILE_OVERLAY=${CLAUDE_MOBILE_OVERLAY:-off}
+CLAUDE_MOBILE_OVERLAY_NOTES=$CLAUDE_MOBILE_DIR/bin/claude-mobile-overlay.md
+# Where project environments go inside the overlay (see claude-mobile-shellrc).
+CLAUDE_MOBILE_ENVS_DIR=/opt/envs
 CLAUDE_MOBILE_HAPPY_DIR=$CLAUDE_MOBILE_HOME/.happy
 CLAUDE_MOBILE_HAPPY_LOGS_DIR=$CLAUDE_MOBILE_HAPPY_DIR/logs
 CLAUDE_MOBILE_EXTRA_BINDS=()
@@ -37,6 +45,18 @@ while [ $# -gt 0 ]; do
                 exit 1
             fi
             CLAUDE_MOBILE_EXTRA_READ_BINDS+=("$2")
+            shift 2
+            ;;
+        --overlay-image)
+            # Keep everything written outside of the bind mounts (envs, apt-get,
+            # npm -g, ~/.cache, ~/.local, ...) in one ext3 image file instead
+            # of as many small files on the cluster file system, where each
+            # one counts against the file-count quota. Created if missing.
+            if [ $# -lt 2 ]; then
+                echo "Missing image path after --overlay-image" >&2
+                exit 1
+            fi
+            CLAUDE_MOBILE_OVERLAY=$2
             shift 2
             ;;
         --)
@@ -81,11 +101,101 @@ case "$CLAUDE_MOBILE_WORKSPACE_TARGET" in
         ;;
 esac
 
+case "$CLAUDE_MOBILE_OVERLAY" in
+    ""|off|none|0|no)
+        CLAUDE_MOBILE_OVERLAY=
+        ;;
+    workspace|on|1|yes)
+        CLAUDE_MOBILE_OVERLAY=$CLAUDE_MOBILE_WORKSPACE_DIR/.euler-vibe/overlays/claude-mobile.img
+        ;;
+    *)
+        CLAUDE_MOBILE_OVERLAY=$(realpath -m -- "$CLAUDE_MOBILE_OVERLAY")
+        ;;
+esac
+
+# Create the overlay image $1 if it doesn't exist yet, with a size of
+# $CLAUDE_MOBILE_OVERLAY_SIZE: a number of GiB, or a number with an M, G or T
+# suffix (default 50G). The image is sparse, so it only takes up the space
+# actually written to it. It is created under a temporary name first, so a
+# failed or concurrent creation never leaves a half-made image behind.
+# (Ported from euler-sandbox.)
+create_overlay_image() {
+    local img=$1 size=${CLAUDE_MOBILE_OVERLAY_SIZE:-50G} mib dir overlay_tmp
+    [ -e "$img" ] && return 0
+    if [[ ! "$size" =~ ^([0-9]+)([MmGgTt]?)$ ]]; then
+        echo "CLAUDE_MOBILE_OVERLAY_SIZE=$size: expected a number of GiB, or e.g. 500M, 50G, 1T" >&2
+        return 1
+    fi
+    case ${BASH_REMATCH[2]} in
+        M|m) mib=${BASH_REMATCH[1]} ;;
+        G|g|"") mib=$((BASH_REMATCH[1] * 1024)) ;;
+        T|t) mib=$((BASH_REMATCH[1] * 1024 * 1024)) ;;
+    esac
+
+    echo "Creating overlay image $img (${mib} MiB, sparse)" >&2
+    dir=$(dirname "$img")
+    mkdir -p "$dir"
+    # Keep the image out of the workspace's git status.
+    case "$dir" in
+        */.euler-vibe/overlays) [ -e "$dir/.gitignore" ] || printf '*\n' > "$dir/.gitignore" ;;
+    esac
+    overlay_tmp="$img.create.$$"
+    singularity overlay create --sparse --size "$mib" "$overlay_tmp" >&2 || { rm -f "$overlay_tmp"; return 1; }
+    # upper/ becomes the container's /, and overlay create makes it 0777;
+    # tools such as Claude Code refuse a world-writable /. Fix it in place
+    # (debugfs edits the ext3 image without mounting it), then check.
+    PATH=$PATH:/usr/sbin:/sbin debugfs -w -R 'set_inode_field /upper mode 040755' \
+        "$overlay_tmp" 2>/dev/null
+    if ! PATH=$PATH:/usr/sbin:/sbin debugfs -R 'stat /upper' "$overlay_tmp" 2>/dev/null |
+            grep -q 'Mode: *0755'; then
+        echo "could not set the mode of /upper in $overlay_tmp to 0755" >&2
+        rm -f "$overlay_tmp"
+        return 1
+    fi
+    # If another launch got there first, keep its image
+    mv -n "$overlay_tmp" "$img" 2>/dev/null || [ -e "$img" ]
+    rm -f "$overlay_tmp"
+}
+
 SINGULARITY_BASE_ARGS=(
     --nv
     --cleanenv
     --containall
-    --home "$CLAUDE_MOBILE_HOME:/home"
+)
+
+if [ -n "$CLAUDE_MOBILE_OVERLAY" ]; then
+    # Overlay mode: the home directory is *not* a bind mount, so ~/.cache,
+    # ~/.local, conda envs etc. end up in the overlay image. Only the login and
+    # session state is still shared through $CLAUDE_MOBILE_HOME. Without a
+    # --home mount the container's $HOME is the same path as on the host.
+    mkdir -p "$CLAUDE_MOBILE_HOME/.claude" "$CLAUDE_MOBILE_HAPPY_DIR"
+    # Bind mounts need an existing source; Claude reads an empty object as no config
+    [ -e "$CLAUDE_MOBILE_HOME/.claude.json" ] || echo '{}' > "$CLAUDE_MOBILE_HOME/.claude.json"
+    SINGULARITY_BASE_ARGS+=(
+        --no-home
+        --overlay "$CLAUDE_MOBILE_OVERLAY"
+        --bind "$CLAUDE_MOBILE_HOME/.claude:$HOME/.claude"
+        --bind "$CLAUDE_MOBILE_HOME/.claude.json:$HOME/.claude.json"
+        --bind "$CLAUDE_MOBILE_HAPPY_DIR:$HOME/.happy"
+        # Tells Claude where files go in this mode (read as managed memory).
+        --bind "$CLAUDE_MOBILE_OVERLAY_NOTES:/etc/claude-code/CLAUDE.md:ro"
+    )
+    # API tokens (wandb, Hugging Face, ...) kept in the home's .netrc
+    if [ -f "$CLAUDE_MOBILE_HOME/.netrc" ]; then
+        SINGULARITY_BASE_ARGS+=(--bind "$CLAUDE_MOBILE_HOME/.netrc:$HOME/.netrc")
+    fi
+    # Read by claude-mobile-shellrc (survives --cleanenv through the prefix).
+    export SINGULARITYENV_CLAUDE_MOBILE_ENVS_DIR=$CLAUDE_MOBILE_ENVS_DIR
+    export APPTAINERENV_CLAUDE_MOBILE_ENVS_DIR=$CLAUDE_MOBILE_ENVS_DIR
+    # Default environment name: the workspace directory's name.
+    CLAUDE_MOBILE_ENV_NAME=$(basename "$CLAUDE_MOBILE_WORKSPACE_DIR")
+    export SINGULARITYENV_CLAUDE_MOBILE_ENV_NAME=$CLAUDE_MOBILE_ENV_NAME
+    export APPTAINERENV_CLAUDE_MOBILE_ENV_NAME=$CLAUDE_MOBILE_ENV_NAME
+else
+    SINGULARITY_BASE_ARGS+=(--home "$CLAUDE_MOBILE_HOME:/home")
+fi
+
+SINGULARITY_BASE_ARGS+=(
     --bind "$CLAUDE_MOBILE_SHELLRC:/tmp/claude-mobile-shellrc"
     --bind "$CLAUDE_MOBILE_WORKSPACE_DIR:$CLAUDE_MOBILE_WORKSPACE_TARGET"
     --bind "$CLAUDE_MOBILE_TMPDIR:/tmp"
@@ -110,7 +220,12 @@ for bind_spec in "${CLAUDE_MOBILE_EXTRA_READ_BINDS[@]}"; do
 done
 
 echo "Using image from: $CLAUDE_MOBILE_IMAGE"
-echo "Mounting /home to: $CLAUDE_MOBILE_HOME"
+if [ -n "$CLAUDE_MOBILE_OVERLAY" ]; then
+    echo "Overlay image:     $CLAUDE_MOBILE_OVERLAY (envs, installs and the rest of \$HOME)"
+    echo "Login/sessions:    $CLAUDE_MOBILE_HOME (.claude, .claude.json, .happy)"
+else
+    echo "Mounting /home to: $CLAUDE_MOBILE_HOME"
+fi
 echo "Mounting /tmp  to: $CLAUDE_MOBILE_TMPDIR"
 echo "Mounting $CLAUDE_MOBILE_WORKSPACE_TARGET to: $CLAUDE_MOBILE_WORKSPACE_DIR"
 for bind_spec in "${CLAUDE_MOBILE_EXTRA_BINDS[@]}"; do
@@ -131,6 +246,12 @@ for bind_spec in "${CLAUDE_MOBILE_EXTRA_READ_BINDS[@]}"; do
 done
 
 mkdir -p "$CLAUDE_MOBILE_HOME" "$CLAUDE_MOBILE_TMPDIR"
+
+# Only commands that start the container need the image; logs/doctor do not.
+case "${1:-}" in
+    logs|doctor) ;;
+    *) [ -z "$CLAUDE_MOBILE_OVERLAY" ] || create_overlay_image "$CLAUDE_MOBILE_OVERLAY" ;;
+esac
 
 # Preserve proxy settings across `singularity --cleanenv` so relay traffic can
 # still reach Happy when the host shell is configured via environment modules.
