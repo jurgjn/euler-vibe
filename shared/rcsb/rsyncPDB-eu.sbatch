@@ -4,8 +4,7 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=8G
 #SBATCH --time=1-00:00:00
-#SBATCH --output=rsyncPDB-eu.out
-#SBATCH --error=rsyncPDB-eu.err
+#SBATCH --output=rsyncPDB-eu.txt
 #
 # Submit via:
 #   sbatch rsyncPDB.sh
@@ -43,14 +42,14 @@ RSYNC=rsync                                # location of local rsync
 #
 #        YOU MUST UNCOMMENT YOUR CHOICE OF SERVER AND CORRESPONDING PORT BELOW
 #
-SERVER=rsync.ebi.ac.uk::pub/databases/rcsb/pdb-remediated     # PDBe server name
+SERVER=rsync.ebi.ac.uk::pub/databases/pdb                     # PDBe server name
 PORT=873                                                      # port PDBe server is using
 export RSYNC_PROXY=proxy.service.consul:3128                  # compute nodes reach the internet only via the ETH proxy
 
 #SERVER=rsync.wwpdb.org::ftp                                   # RCSB PDB server name
 #PORT=33444                                                    # port RCSB PDB server is using
 #
-#SERVER=rsync.ebi.ac.uk::pub/databases/rcsb/pdb-remediated     # PDBe server name
+#SERVER=rsync.ebi.ac.uk::pub/databases/pdb                     # PDBe server name
 #PORT=873                                                      # port PDBe server is using
 #
 #SERVER=pdb.protein.osaka-u.ac.jp::ftp                         # PDBj server name
@@ -67,6 +66,11 @@ export RSYNC_PROXY=proxy.service.consul:3128                  # compute nodes re
 #                                                                          #
 ############################################################################
 
+# Mirror one subdirectory of the archive to the same path under $MIRRORDIR, e.g.: mirror doc
+mirror() {
+  ${RSYNC} -rlpt -z --delete --mkpath --port=$PORT --info=progress2 --no-inc-recursive --outbuf=N \
+    "${SERVER}/$1/" "$MIRRORDIR/$1"
+}
 
 ############################################################################
 #--------------------------------------------------------------------------#
@@ -79,24 +83,22 @@ export RSYNC_PROXY=proxy.service.consul:3128                  # compute nodes re
 ############################################################################
 #${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/ $MIRRORDIR
 
-
 ############################################################################
 # Rsync only the data directory /pub/pdb/data (Aproximately 192 GB)
 ############################################################################
 #${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/ $MIRRORDIR/data
 
-
 ############################################################################
 #  Rsync only the derived data directory /pub/pdb/derived_data (Aproximately 163 MB)
 ############################################################################
-#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/derived_data/ $MIRRORDIR/derived_data
-
+#${RSYNC} -rlpt -z --delete --port=$PORT --info=progress2 --no-inc-recursive --outbuf=N ${SERVER}/derived_data/ $MIRRORDIR/derived_data
+mirror "derived_data" || exit
 
 ############################################################################
 #  Rsync only the doc directory /pub/pdb/doc (Aproximately 360 MB)
 ############################################################################
-#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/doc/ $MIRRORDIR/doc
-
+#${RSYNC} -rlpt -z --mkpath --delete --port=$PORT --info=progress2 --no-inc-recursive --outbuf=N ${SERVER}/doc/ $MIRRORDIR/doc
+mirror "doc" || exit
 
 
 ############################################################################
@@ -110,12 +112,11 @@ export RSYNC_PROXY=proxy.service.consul:3128                  # compute nodes re
 ############################################################################
 #${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/structures/divided/pdb/ $MIRRORDIR
 
-
 ############################################################################
 # Rsync only the mmCIF format coordinates  /pub/pdb/data/structures/divided/mmCIF (Aproximately 24 GB)
 ############################################################################
-${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/structures/divided/mmCIF/ $MIRRORDIR
-
+#${RSYNC} -rlpt -z --delete --port=$PORT --info=progress2 --no-inc-recursive --outbuf=N ${SERVER}/data/structures/divided/mmCIF/ $MIRRORDIR/data/structures/divided/mmCIF
+mirror "data/structures/divided/mmCIF" || exit
 
 ############################################################################
 # Rsync only the XML format coordinates  /pub/pdb/data/structures/divided/XML (Aproximately 35 GB)
