@@ -7,7 +7,7 @@
 #SBATCH --output=rsyncPDB-eu.txt
 #
 # Submit via:
-#   sbatch rsyncPDB.sh
+#   sbatch rsyncPDB-eu.sbatch
 #
 # Adapted rsyncPDB.sh from: 
 #   https://www.rcsb.org/docs/programmatic-access/file-download-services#automated-download-of-data
@@ -68,6 +68,7 @@ export RSYNC_PROXY=proxy.service.consul:3128                  # compute nodes re
 
 # Mirror one subdirectory of the archive to the same path under $MIRRORDIR, e.g.: mirror doc
 mirror() {
+  echo "$(date '+%F %T') mirroring ${SERVER}/$1/ to $MIRRORDIR/$1"
   ${RSYNC} -rlpt -z --delete --mkpath --port=$PORT --info=progress2 --no-inc-recursive --outbuf=N \
     "${SERVER}/$1/" "$MIRRORDIR/$1"
 }
