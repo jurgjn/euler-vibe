@@ -1,4 +1,18 @@
-#!/bin/sh
+#!/usr/bin/env bash
+#SBATCH --job-name=rsyncPDB-eu
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mem-per-cpu=8G
+#SBATCH --time=1-00:00:00
+#SBATCH --output=rsyncPDB-eu.out
+#SBATCH --error=rsyncPDB-eu.err
+#
+# Submit via:
+#   sbatch rsyncPDB.sh
+#
+# Adapted rsyncPDB.sh from: 
+#   https://www.rcsb.org/docs/programmatic-access/file-download-services#automated-download-of-data
+#   https://files.wwpdb.org/pub/pdb/software/rsyncPDB.sh
 
 ############################################################################
 #
@@ -16,20 +30,23 @@
 # Last Updated on: May 14, 2014
 
 # Comment out the following line if you no longer want to see this info
-echo "Prior to first use, you must edit this script to choose a server name, port number, and rsync option!"
+#echo "Prior to first use, you must edit this script to choose a server name, port number, and rsync option!"
 
 ############################################################################
 # You should CHANGE THE NEXT THREE LINES to suit your local setup
 ############################################################################
 
-MIRRORDIR=<your local ftp directory>                 # your top level rsync directory
-LOGFILE=<your local ftp directory>/logs               # file for storing logs
-RSYNC=<your local>/rsync                             # location of local rsync
+MIRRORDIR=/cluster/scratch/$USER/rsyncPDB  # your top level rsync directory
+RSYNC=rsync                                # location of local rsync
 
 ##########################################################################################
 #
 #        YOU MUST UNCOMMENT YOUR CHOICE OF SERVER AND CORRESPONDING PORT BELOW
 #
+SERVER=rsync.ebi.ac.uk::pub/databases/rcsb/pdb-remediated     # PDBe server name
+PORT=873                                                      # port PDBe server is using
+export RSYNC_PROXY=proxy.service.consul:3128                  # compute nodes reach the internet only via the ETH proxy
+
 #SERVER=rsync.wwpdb.org::ftp                                   # RCSB PDB server name
 #PORT=33444                                                    # port RCSB PDB server is using
 #
@@ -60,25 +77,25 @@ RSYNC=<your local>/rsync                             # location of local rsync
 ############################################################################
 # Rsync the entire FTP archive /pub/pdb (Aproximately 250 GB)
 ############################################################################
-#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/ $MIRRORDIR > $LOGFILE 2>/dev/null
+#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/ $MIRRORDIR
 
 
 ############################################################################
 # Rsync only the data directory /pub/pdb/data (Aproximately 192 GB)
 ############################################################################
-#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/ $MIRRORDIR/data > $LOGFILE 2>/dev/null
+#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/ $MIRRORDIR/data
 
 
 ############################################################################
 #  Rsync only the derived data directory /pub/pdb/derived_data (Aproximately 163 MB)
 ############################################################################
-#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/derived_data/ $MIRRORDIR/derived_data > $LOGFILE 2>/dev/null
+#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/derived_data/ $MIRRORDIR/derived_data
 
 
 ############################################################################
 #  Rsync only the doc directory /pub/pdb/doc (Aproximately 360 MB)
 ############################################################################
-#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/doc/ $MIRRORDIR/doc > $LOGFILE 2>/dev/null
+#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/doc/ $MIRRORDIR/doc
 
 
 
@@ -91,16 +108,16 @@ RSYNC=<your local>/rsync                             # location of local rsync
 ############################################################################
 # Rsync only the PDB format coordinates  /pub/pdb/data/structures/divided/pdb (Aproximately 20 GB)
 ############################################################################
-#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/structures/divided/pdb/ $MIRRORDIR > $LOGFILE 2>/dev/null
+#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/structures/divided/pdb/ $MIRRORDIR
 
 
 ############################################################################
 # Rsync only the mmCIF format coordinates  /pub/pdb/data/structures/divided/mmCIF (Aproximately 24 GB)
 ############################################################################
-#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/structures/divided/mmCIF/ $MIRRORDIR > $LOGFILE 2>/dev/null
+${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/structures/divided/mmCIF/ $MIRRORDIR
 
 
 ############################################################################
 # Rsync only the XML format coordinates  /pub/pdb/data/structures/divided/XML (Aproximately 35 GB)
 ############################################################################
-#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/structures/divided/XML/ $MIRRORDIR > $LOGFILE 2>/dev/null
+#${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/structures/divided/XML/ $MIRRORDIR
