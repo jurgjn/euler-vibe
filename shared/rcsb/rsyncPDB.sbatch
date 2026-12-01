@@ -4,7 +4,7 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=8G
 #SBATCH --time=1-00:00:00
-#SBATCH --output=rsyncPDB.txt
+#SBATCH --output=rsyncPDB.log.txt
 #
 # Submit via:
 #   sbatch rsyncPDB.sbatch
@@ -123,3 +123,10 @@ mirror "data/structures/divided/mmCIF" || exit
 # Rsync only the XML format coordinates  /pub/pdb/data/structures/divided/XML (Aproximately 35 GB)
 ############################################################################
 #${RSYNC} -rlpt -v -z --delete --port=$PORT ${SERVER}/data/structures/divided/XML/ $MIRRORDIR
+
+############################################################################
+# Rsync only the symlink to the latest weekly update /pub/pdb/data/status/latest (e.g. latest -> 20261120)
+# squashPDB.sbatch names the image after it; synced last, so it only changes once the data above is complete
+############################################################################
+echo "$(date '+%F %T') mirroring ${SERVER}/data/status/latest to $MIRRORDIR/data/status/latest"
+${RSYNC} -lt --mkpath --port=$PORT "${SERVER}/data/status/latest" "$MIRRORDIR/data/status/" || exit

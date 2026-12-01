@@ -3,8 +3,8 @@
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
 #SBATCH --mem-per-cpu=4G
-#SBATCH --time=04:00:00
-#SBATCH --output=squashPDB.txt
+#SBATCH --time=3-00:00:00
+#SBATCH --output=squashPDB.log.txt
 #
 # Pack the PDB mirror from rsyncPDB.sbatch into a read-only squashfs image.
 #
@@ -20,7 +20,7 @@
 
 set -euo pipefail
 
-SRC=/cluster/scratch/$USER/rsyncPDB   # MIRRORDIR in rsyncPDB-eu.sbatch
+SRC=/cluster/scratch/$USER/rsyncPDB   # MIRRORDIR in rsyncPDB.sbatch
 
 # Name the image after the archive release it holds. data/status/latest points to the
 # weekly update (e.g. 20261120, the Friday it was prepared); mmCIF files added or revised
