@@ -1,17 +1,20 @@
 # euler-vibe
-Attempts at sandboxing coding agents on euler with singularity/apptainer, mostly focused on Claude Code (`euler-claude` script). No guarantees, use at your own risk!
+Attempts at sandboxing coding agents on euler with singularity/apptainer, mostly focused on Claude Code (`euler-claude` script). The aim is to let an agent run long, uninterrupted analyses on large data sets, while keeping everything it does on the node it runs on. It has no access to Slurm, so it can't submit or manage jobs. No guarantees, use at your own risk!
 
-By default the agent has access to: current directory, unrestricted network, global claude config, git name and email from `~/.gitconfig`. The agent does not have access to to euler's Slurm (so it can't submit or manage jobs) or to anything else in your home directory, such as SSH keys or other secrets.
+- **By default, the agent only sees these mount points:**
+  - **Current directory** (the one you start `euler-claude` from), read-write at the same path; writes go straight to the host.
+  - **Claude global config** `home/euler-claude` in this repo is mounted in the sandbox as Claude's global config (`~/.claude` and `~/.claude.json`), shared by all projects.
+  - **Overlay:** all other writes, including the home directory, installs and caches, go to a persistent image in the project, `.euler-vibe/overlays/euler-claude.img`.
+  - **`/tmp`:** a fresh directory on the node's local scratch, deleted when the container exits, instead of apptainer's tiny default.
+  - **This repo**, read-only at `$EUVIBE_DIR` with `home/` hidden, so the agent can read the sandbox's own scripts when debugging it.
 
-- **The agent only sees the project.** The container runs in a clean environment, the agent does not have access to host variables (e.g. `OPENAI_API_KEY`).
+  Additional mount points, e.g. read-only shared data, can be listed in `.euler-vibe/mounts` (see [`example/.euler-vibe/mounts`](example/.euler-vibe/mounts)).
 - **Claude doesn't stop to ask for permission.** It runs with `--dangerously-skip-permissions` for long un-interrupted analysis runs.
-- **`/tmp` is big enough.** apptainer's default `/tmp` is tiny; instead container `/tmp` is mounted on a temporary directory under the node local sctach.
 - **You log in once.** Claude's login and settings (`~/.claude` and `~/.claude.json`) are mounted from `home/euler-claude` in this repo. Every project and session shares them, so you don't have to log in again for each session or project.
-- **Claude knows where it runs.** A global [`CLAUDE.md`](home/euler-claude/.claude/CLAUDE.md) in the shared `~/.claude` is loaded in every project. It describes euler and the sandbox: which paths are visible (including this repo, for debugging), where writes go (project, overlay or `/tmp`), the software in the image, and the [euler docs](https://docs.hpc.ethz.ch/) to consult. It forbids Slurm use and tells Claude to stop and report if Slurm turns out to be reachable.
-- **No piles of small files.** Changes to the container's own file system, including the home directory, go to a persistent overlay image, `.euler-vibe/overlays/euler-claude.img`, in the project. Examples are `apt-get`, `npm -g` or `pip install --user` installs, packages added to the image's Python environment in `/opt/venv`, and caches. The overlay is a single (sparse) ext3 file, rather than the many thousands of small files that such installs would otherwise create on `/cluster/project` or `/cluster/work`, which are slow there and count against the file quota.
-- **Images stay in sync with their definition.** If the `.def` next to an image has changed since the image was built, the image is rebuilt before starting. The `.def` is compared with the copy of it that is kept in the `.sif`. Edit [`example/.euler-vibe/sandboxes/euler-claude.def`](example/.euler-vibe/sandboxes/euler-claude.def) and the next `euler-claude` in `example/` rebuilds `euler-claude.sif` next to it.
-- **Agents survive a dropped connection.** Claude runs inside tmux, one session per directory, so you can detach, log out and reattach later (on the same node; with euler-tunnel, `ssh euler-tunnel` gets you back to it).
+- **The sandbox image stays in sync with its definition.** By default, the sandbox image is `sandboxes/euler-claude.sif` in this repo, built from [`sandboxes/euler-claude.def`](sandboxes/euler-claude.def). A project can bring its own sandbox image instead, as `.euler-vibe/euler-claude.def` (and `.sif`) in the project, e.g. [`example/.euler-vibe/euler-claude.def`](example/.euler-vibe/euler-claude.def). If the sandbox image's `.def` has been edited, the next `euler-claude` start rebuilds the image automatically: the `.def` is compared with the copy of it that is kept in the `.sif`.
+- **Agents survive a dropped connection.** Claude runs inside tmux, one session per directory, so you can detach, log out and reattach later (on the same node; with [euler-tunnel](https://docs.hpc.ethz.ch/connections/euler-tunnel/), `ssh euler-tunnel` gets you back to it).
 - **GPUs are available** via `--nv`, e.g. for the Boltz-2 run in [`example/`](example/).
+ The container also runs in a clean environment, so host variables such as `OPENAI_API_KEY` are not visible.
 
 ## Install
 Check out `euler-vibe` to e.g. your home directory and add its `bin/` to your `PATH`:
@@ -36,23 +39,15 @@ euler-tunnel start --time=8:00:00 --tmp=50G
 ```
 then connect to the interactive node from your laptop with `ssh euler-tunnel`
 
-### What the container solves
-
-Detach with `Ctrl-b d`; running `euler-claude` again in the same directory reattaches (arguments are then ignored). Each directory gets its own session `euler-claude-<dir>`, so `tmux ls` lists all running agents.
-
-Each choice below addresses a problem with running an agent on euler directly, or with apptainer's defaults:
-
-
-
-### Per-project configuration in `.euler-vibe/`
+## Per-project configuration in `.euler-vibe/`
 
 All optional, in the directory that you start `euler-claude` from. [`example/`](example/) uses all of them:
 
 | Path | Purpose |
 | --- | --- |
 | `.euler-vibe/mounts` | Extra bind mounts, one `src[:dst[:opts]]` per line (see below) |
-| `.euler-vibe/sandboxes/euler-claude.sif` | Project image used instead of [`sandboxes/euler-claude.sif`](sandboxes/euler-claude.def); needs `claude` on `PATH` |
-| `.euler-vibe/sandboxes/euler-claude.def` | Definition that the project image is built (and rebuilt) from |
+| `.euler-vibe/euler-claude.sif` | Project image used instead of [`sandboxes/euler-claude.sif`](sandboxes/euler-claude.def); needs `claude` on `PATH` |
+| `.euler-vibe/euler-claude.def` | Definition that the project image is built (and rebuilt) from |
 | `.euler-vibe/overlays/euler-claude.img` | Persistent overlay image, created automatically |
 
 [`example/.euler-vibe/mounts`](example/.euler-vibe/mounts) makes the group's shared data available read-only:
@@ -71,9 +66,9 @@ ${DATA}/*.parquet::ro                        # one mount per match
 
 A mount alone doesn't tell the agent what is in it. [`example/AGENTS.md`](example/AGENTS.md) describes the three directories above: their layout, file formats, and what not to do with them. It also describes the software installed in the container and how to use it. Copy the relevant sections into the project's own `AGENTS.md`/`CLAUDE.md`.
 
-[`example/.euler-vibe/sandboxes/euler-claude.def`](example/.euler-vibe/sandboxes/euler-claude.def) is the standard [`sandboxes/euler-claude.def`](sandboxes/euler-claude.def) with a block of project-specific additions: Boltz-2 in its own venv with `boltz` on `PATH`, and `gemmi` and `rdkit` in the default Python. To start a project image of your own, copy the standard `.def` into `.euler-vibe/sandboxes/` and add to it.
+[`example/.euler-vibe/euler-claude.def`](example/.euler-vibe/euler-claude.def) is the standard [`sandboxes/euler-claude.def`](sandboxes/euler-claude.def) with a block of project-specific additions: Boltz-2 in its own venv with `boltz` on `PATH`, and `gemmi` and `rdkit` in the default Python. To start a project image of your own, copy the standard `.def` into `.euler-vibe/` and add to it.
 
-Add `.euler-vibe/overlays/` and `.euler-vibe/sandboxes/*.sif` to the project's `.gitignore`, as in [`example/.gitignore`](example/.gitignore).
+Add `.euler-vibe/overlays/` and `.euler-vibe/*.sif` to the project's `.gitignore`, as in [`example/.gitignore`](example/.gitignore).
 
 ## Example: Boltz-2 on ABL1 + imatinib
 
