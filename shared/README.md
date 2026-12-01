@@ -1,6 +1,6 @@
 # Shared data sets
 
-Public data sets downloaded by the Slurm scripts in this directory to `/cluster/work/beltrao/jjaenes-shared`. Each subdirectory there holds the data, a copy of the script that downloaded it, and the job's log (`*.txt`). Use these files instead of downloading the same data again. To make the directory visible, read-only, inside an apptainer container, bind it with:
+Public data sets downloaded to `/cluster/work/beltrao/jjaenes-shared` by the Slurm scripts in this directory. Use these files instead of downloading the same data again. To make the directory visible, read-only, inside an apptainer container, bind it with:
 ```
 apptainer exec --bind /cluster/work/beltrao/jjaenes-shared:/cluster/work/beltrao/jjaenes-shared:ro <image.sif> <command>
 ```
@@ -8,7 +8,7 @@ apptainer exec --bind /cluster/work/beltrao/jjaenes-shared:/cluster/work/beltrao
 | Path | Contents | Size | Status |
 | --- | --- | --- | --- |
 | [`foldcomp-dbs/`](#foldcomp-dbs) | AlphaFold DB v4 predictions in Foldcomp format: Swiss-Prot, human, yeast, *E. coli* | 3.2 GB | Complete, downloaded 2026-11-30 |
-| [`rcsb/`](#rcsb) | PDB subset from PDBe: all current entries as mmCIF, `derived_data/`, `doc/` | ~95 GB | In progress: the shared directory has only the scripts, log and `README.md` so far |
+| [`rcsb/`](#rcsb) | PDB subset from PDBe: all current entries as mmCIF, `derived_data/`, `doc/` | ~95 GB | In progress: not in the shared directory yet |
 
 ## foldcomp-dbs
 
@@ -52,8 +52,6 @@ Subsets of the wwPDB archive, mirrored from PDBe (`rsync.ebi.ac.uk::pub/database
 | `derived_data/` | `pdb_seqres.txt` (sequences of all chains), `pdb_entry_type.txt`, `index/*.idx` (authors, compounds, resolution, ...) | 15 | 0.67 GB |
 | `doc/` | Format descriptions (PDB format, `mmcif_pdbx.dic`), newsletters, revision logs | 466 | 0.41 GB |
 | `data/status/latest` | Only the symlink to the latest weekly update, e.g. `latest -> 20261120` | 1 | |
-
-`rcsb/README.md` in the shared directory also lists the parts of the archive that are not mirrored, such as assemblies, structure factors and validation reports.
 
 The PDB data are built in two steps:
 1. [`rsyncPDB.sbatch`](rcsb/rsyncPDB.sbatch) mirrors the subsets to `/cluster/scratch/$USER/rsyncPDB`. The script is adapted from RCSB's [`rsyncPDB.sh`](https://files.wwpdb.org/pub/pdb/software/rsyncPDB.sh) and runs with `--delete`, so a rerun updates an existing mirror.
