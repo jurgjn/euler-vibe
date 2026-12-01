@@ -1,0 +1,10 @@
+# Mounts for the shared data sets in README.md; copy the lines you need into a
+# project's .euler-vibe/mounts
+
+# Foldcomp databases of AlphaFold DB v4 predictions, read-only at the same path
+/cluster/work/beltrao/jjaenes-shared/foldcomp-dbs::ro
+
+# PDB squashfs image (work in progress): the image itself, not the directory
+# holding it, mounted at its own path, e.g. .../rcsb/rcsb_2026_11_25.sqfs/ holds
+# data/, derived_data/ and doc/. A glob, so it's fine if no image exists yet
+/cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_*.sqfs::image-src=/

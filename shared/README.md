@@ -4,6 +4,7 @@ Public data sets downloaded to `/cluster/work/beltrao/jjaenes-shared` by the Slu
 ```
 apptainer exec --bind /cluster/work/beltrao/jjaenes-shared:/cluster/work/beltrao/jjaenes-shared:ro <image.sif> <command>
 ```
+For `euler-claude`, copy the lines you need from [`mounts`](mounts) into the project's `.euler-vibe/mounts`. One line mounts `foldcomp-dbs/`; the other mounts the PDB squashfs image itself, rather than the directory that holds it, at the image's own path, e.g. `/cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_2026_11_25.sqfs/`. That line is a glob, so it does nothing until an image exists.
 
 | Path | Contents | Size | Status |
 | --- | --- | --- | --- |
