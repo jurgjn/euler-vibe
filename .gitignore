@@ -20,6 +20,7 @@ serve-local/dev/
 
 # Logs (tmux, sbatch output)
 *.log
+*.log.txt
 logs/*
 
 # Runtime caches (torch compile, JIT kernels, flashinfer autotune, rclone, ...)
