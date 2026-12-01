@@ -1,41 +1,48 @@
 # euler-vibe
-An attempt at sandboxing coding agents on euler with singularity/apptainer, for now mostly focused on Claude Code. No guarantees, use at your own risk! The agent has unrestricted network and GPU access (use accordingly and/or adjust as needed), plus your git name and email from `~/.gitconfig` (as `GIT_AUTHOR_NAME` etc.) so that its commits use your identity. On purpose, it has no access to euler's Slurm (so it can't submit or manage jobs) or to anything else in your home directory, such as SSH keys or other secrets.
+Attempts at sandboxing coding agents on euler with singularity/apptainer, mostly focused on Claude Code (`euler-claude` script). No guarantees, use at your own risk!
+
+By default the agent has access to: current directory, unrestricted network, global claude config, git name and email from `~/.gitconfig`. The agent does not have access to to euler's Slurm (so it can't submit or manage jobs) or to anything else in your home directory, such as SSH keys or other secrets.
+
+- **The agent only sees the project.** The container runs in a clean environment, the agent does not have access to host variables (e.g. `OPENAI_API_KEY`).
+- **Claude doesn't stop to ask for permission.** It runs with `--dangerously-skip-permissions` for long un-interrupted analysis runs.
+- **`/tmp` is big enough.** apptainer's default `/tmp` is tiny; instead container `/tmp` is mounted on a temporary directory under the node local sctach.
+- **You log in once.** Claude's login and settings (`~/.claude` and `~/.claude.json`) are mounted from `home/euler-claude` in this repo. Every project and session shares them, so you don't have to log in again for each session or project.
+- **Claude knows where it runs.** A global [`CLAUDE.md`](home/euler-claude/.claude/CLAUDE.md) in the shared `~/.claude` is loaded in every project. It describes euler and the sandbox: which paths are visible (including this repo, for debugging), where writes go (project, overlay or `/tmp`), the software in the image, and the [euler docs](https://docs.hpc.ethz.ch/) to consult. It forbids Slurm use and tells Claude to stop and report if Slurm turns out to be reachable.
+- **No piles of small files.** Changes to the container's own file system, including the home directory, go to a persistent overlay image, `.euler-vibe/overlays/euler-claude.img`, in the project. Examples are `apt-get`, `npm -g` or `pip install --user` installs, packages added to the image's Python environment in `/opt/venv`, and caches. The overlay is a single (sparse) ext3 file, rather than the many thousands of small files that such installs would otherwise create on `/cluster/project` or `/cluster/work`, which are slow there and count against the file quota.
+- **Images stay in sync with their definition.** If the `.def` next to an image has changed since the image was built, the image is rebuilt before starting. The `.def` is compared with the copy of it that is kept in the `.sif`. Edit [`example/.euler-vibe/sandboxes/euler-claude.def`](example/.euler-vibe/sandboxes/euler-claude.def) and the next `euler-claude` in `example/` rebuilds `euler-claude.sif` next to it.
+- **Agents survive a dropped connection.** Claude runs inside tmux, one session per directory, so you can detach, log out and reattach later (on the same node; with euler-tunnel, `ssh euler-tunnel` gets you back to it).
+- **GPUs are available** via `--nv`, e.g. for the Boltz-2 run in [`example/`](example/).
 
 ## Install
-
-Check out the repo to your home directory and add its `bin/` to your `PATH`:
+Check out `euler-vibe` to e.g. your home directory and add its `bin/` to your `PATH`:
 ```
 git clone https://github.com/jurgjn/euler-vibe.git ~/euler-vibe
 echo 'export PATH=$HOME/euler-vibe/bin:$PATH' >> ~/.bashrc
 ```
-The container images are not part of the repo: `euler-claude` builds `sandboxes/euler-claude.sif` from `sandboxes/euler-claude.def` on first launch.
 
 ## euler-claude
-
-[`bin/euler-claude`](bin/euler-claude) runs [Claude Code](https://www.npmjs.com/package/@anthropic-ai/claude-code) in a container, in its own tmux session for the current directory:
+[`euler-claude`](bin/euler-claude) runs [Claude Code](https://www.npmjs.com/package/@anthropic-ai/claude-code) in a container, in its own tmux session for the current directory:
 ```
 cd /path/to/project
-euler-claude                  # start Claude, or reattach to this directory's session
-euler-claude --bind /some/dir # extra arguments go to `singularity exec`
+euler-claude                   # start Claude, or reattach to this directory's session
+euler-claude --bind /some/dir  # add extra mount to the container
 ```
-Detach with `Ctrl-b d`; running `euler-claude` again in the same directory reattaches (arguments are then ignored). Each directory gets its own session `euler-claude-<dir>`, so `tmux ls` lists all running agents.
 
-Run `euler-claude` on a compute node with enough local scratch requested (`--tmp`), as that is where `/tmp` goes (see below). The best way to get such a node is [euler-tunnel](https://docs.hpc.ethz.ch/connections/euler-tunnel/). Run `euler-tunnel start` on a login node to submit a job, then `ssh euler-tunnel` into it directly from your laptop. `euler-tunnel start` takes `sbatch` options, e.g. `euler-tunnel start --time=8:00:00 --tmp=50G`.
+Run `euler-claude` on a compute node with additional [local scratch](https://docs.hpc.ethz.ch/hardware/storage/#tmp). 
+The best way to get an interactive job on a compute node is [euler-tunnel](https://docs.hpc.ethz.ch/connections/euler-tunnel/).
+Run `euler-tunnel start` on a login node to submit a job, e.g.:
+```
+euler-tunnel start --time=8:00:00 --tmp=50G
+```
+then connect to the interactive node from your laptop with `ssh euler-tunnel`
 
 ### What the container solves
 
+Detach with `Ctrl-b d`; running `euler-claude` again in the same directory reattaches (arguments are then ignored). Each directory gets its own session `euler-claude-<dir>`, so `tmux ls` lists all running agents.
+
 Each choice below addresses a problem with running an agent on euler directly, or with apptainer's defaults:
 
-- **The agent only sees the project.** The container runs with `--containall --cleanenv`, so the only host directories inside are the project (the directory you start `euler-claude` from) and the mounts listed in `.euler-vibe/mounts` (below). Your cluster home, other projects and the host environment (modules, conda, `PYTHONPATH`, ...) are not visible. Started in [`example/`](example/), Claude sees `example/` and the group's three shared data directories, which are mounted read-only. This repo is also mounted read-only at the same path (as `$EUVIBE_DIR`), so Claude can read the sandbox's own scripts and `.def` when debugging it; its `home/`, which holds the agents' logins, is hidden behind an empty directory, `cache/home-mask`. The repo isn't mounted when the project is inside it, as the read-only mount would hide the writable project.
-- **Claude doesn't stop to ask for permission.** It runs with `--dangerously-skip-permissions`, because Claude Code's own sandbox does not work inside apptainer; the container is the sandbox instead.
-- **`/tmp` is big enough.** With `--containall`, apptainer's `/tmp` is a small in-memory tmpfs (`sessiondir max size`, 64 MiB by default), which fills up quickly during builds and package installs. `euler-claude` instead binds a fresh directory to `/tmp`. That directory is under `$TMPDIR`, the job's local scratch, and is removed when the container exits.
-- **You log in once.** Claude's login and settings (`~/.claude` and `~/.claude.json`) are mounted from `home/euler-claude` in this repo. Every project and session shares them, so you don't have to log in again for each session or project. The shared `~/.claude` also makes the skills in `~/.claude/skills` available in every project, such as the [writing skills](#writing-skills) below. Your `~/.gitconfig` itself is not mounted; instead, its `user.name` and `user.email` are passed in as `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, so commits made in the container use your git identity. The rest of the home directory is part of the project's overlay image (below).
-- **Claude knows where it runs.** A global [`CLAUDE.md`](home/euler-claude/.claude/CLAUDE.md) in the shared `~/.claude` is loaded in every project. It describes euler and the sandbox: which paths are visible (including this repo, for debugging), where writes go (project, overlay or `/tmp`), the software in the image, and the [euler docs](https://docs.hpc.ethz.ch/) to consult. It forbids Slurm use and tells Claude to stop and report if Slurm turns out to be reachable. Changes that only you can make, such as a new mount, a package in the `.def` or a job to submit, are written to `AGENT_REQUESTS.md` in the project.
-- **No piles of small files on the remote file system.** Changes to the container's own file system, including the home directory, go to a persistent overlay image, `.euler-vibe/overlays/euler-claude.img`, in the project. Examples are `apt-get`, `npm -g` or `pip install --user` installs, packages added to the image's Python environment in `/opt/venv`, and caches. The overlay is a single (sparse) ext3 file, rather than the many thousands of small files that such installs would otherwise create on `/cluster/project` or `/cluster/work`, which are slow there and count against the file quota. For example, Boltz-2 downloads ~8 GB of weights and chemical component data in ~45k files on first use; in [`example/`](example/) those files go to `~/.boltz` inside the overlay instead of the project directory. The overlay is created automatically on first use with a size of `$EUVIBE_OVERLAY_SIZE` (in GiB, or with an `M`/`G`/`T` suffix; default 50). Delete it to start from a clean image. (The project directory, `~/.claude` and `~/.claude.json` are bind mounts, so writes there go straight to the host as usual.)
-- **Images stay in sync with their definition.** If the `.def` next to an image has changed since the image was built, the image is rebuilt before starting. The `.def` is compared with the copy of it that is kept in the `.sif`. Edit [`example/.euler-vibe/sandboxes/euler-claude.def`](example/.euler-vibe/sandboxes/euler-claude.def) and the next `euler-claude` in `example/` rebuilds `euler-claude.sif` next to it.
-- **Agents survive a dropped connection.** Claude runs inside tmux, one session per directory, so you can detach, log out and reattach later (on the same node; with euler-tunnel, `ssh euler-tunnel` gets you back to it).
-- **GPUs are available** via `--nv`, e.g. for the Boltz-2 run in [`example/`](example/).
-- **Claude doesn't try to update itself.** The image is read-only, so Claude's auto-updater is disabled.
+
 
 ### Per-project configuration in `.euler-vibe/`
 
