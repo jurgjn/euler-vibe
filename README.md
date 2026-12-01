@@ -4,8 +4,8 @@ Attempts at sandboxing coding agents on euler with singularity/apptainer, mostly
 - **By default, the agent only sees these mount points:**
   - **Current directory** (the one you start `euler-claude` from), read-write at the same path; writes go straight to the host.
   - **Claude global config** `home/euler-claude` in this repo is mounted in the sandbox as Claude's global config (`~/.claude` and `~/.claude.json`), shared by all projects.
-  - **Overlay:** all other writes, including the home directory, installs and caches, go to a persistent image in the project, `.euler-vibe/overlays/euler-claude.img`.
-  - **`/tmp`:** a fresh directory on the node's local scratch, deleted when the container exits, instead of apptainer's tiny default.
+  - **Overlay:** all other writes, including the home directory, installs and caches, go to a persistent image in the project, `.euler-vibe/overlays/euler-claude.img`. It is a single file, so the many small files of installs and caches don't count against the project's file/folder limit, as the euler docs [recommend for Conda](https://docs.hpc.ethz.ch/software/package-managers/conda/#containers).
+  - **`/tmp`:** a fresh directory on the node's [local scratch](https://docs.hpc.ethz.ch/hardware/storage/#tmp), deleted when the container exits, instead of apptainer's tiny default.
   - **This repo**, read-only at `$EUVIBE_DIR` with `home/` hidden, so the agent can read the sandbox's own scripts when debugging it.
 
   Additional mount points, e.g. read-only shared data, can be listed in `.euler-vibe/mounts` (see [`example/.euler-vibe/mounts`](example/.euler-vibe/mounts)).
