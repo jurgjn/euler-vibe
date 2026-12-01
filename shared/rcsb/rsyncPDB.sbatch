@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-#SBATCH --job-name=rsyncPDB-eu
+#SBATCH --job-name=rsyncPDB
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=8G
 #SBATCH --time=1-00:00:00
-#SBATCH --output=rsyncPDB-eu.txt
+#SBATCH --output=rsyncPDB.txt
 #
 # Submit via:
-#   sbatch rsyncPDB-eu.sbatch
+#   sbatch rsyncPDB.sbatch
 #
 # Adapted rsyncPDB.sh from: 
 #   https://www.rcsb.org/docs/programmatic-access/file-download-services#automated-download-of-data
