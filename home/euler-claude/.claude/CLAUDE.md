@@ -9,6 +9,13 @@ For anything about euler itself (file systems and quotas, GPU types, Slurm optio
 job scripts, modules, storage), consult the official docs at https://docs.hpc.ethz.ch/
 rather than guessing.
 
+## AGENTS.md
+
+Treat an `AGENTS.md` as equivalent to a `CLAUDE.md`. Claude Code only loads `CLAUDE.md`
+files by itself, so when the project directory, or a subdirectory you work in, has an
+`AGENTS.md`, read it before starting and follow it as you would a `CLAUDE.md`. If
+there are both, follow both.
+
 ## What you can and can't reach
 
 - **Visible host paths:** only the project directory (the working directory you were
