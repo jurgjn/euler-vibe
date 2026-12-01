@@ -4,7 +4,7 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=1G
 #SBATCH --time=01:00:00
-#SBATCH --output=download_foldcomp_dbs.log.txt
+#SBATCH --output=download_foldcomp_dbs.log
 #
 # Download prebuilt Foldcomp databases of AlphaFold DB v4 predictions: the same files that
 # foldcomp.setup('<db>') fetches, see:

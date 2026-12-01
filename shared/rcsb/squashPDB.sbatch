@@ -4,7 +4,7 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem-per-cpu=4G
 #SBATCH --time=3-00:00:00
-#SBATCH --output=squashPDB.log.txt
+#SBATCH --output=squashPDB.log
 #
 # Pack the PDB mirror from rsyncPDB.sbatch into a read-only squashfs image.
 #

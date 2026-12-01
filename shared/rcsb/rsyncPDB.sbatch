@@ -4,7 +4,7 @@
 #SBATCH --cpus-per-task=1
 #SBATCH --mem-per-cpu=8G
 #SBATCH --time=1-00:00:00
-#SBATCH --output=rsyncPDB.log.txt
+#SBATCH --output=rsyncPDB.log
 #
 # Submit via:
 #   sbatch rsyncPDB.sbatch
