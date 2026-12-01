@@ -49,7 +49,7 @@ rather than guessing.
 Ubuntu 24.04 with CUDA 12.6 and build tools; Python 3.13 in `/opt/venv` (default, with
 PyTorch, pandas, polars, scipy, scikit-learn, biopython, matplotlib, seaborn); `uv`,
 `pixi`, Node.js, Rust, `git`/`git-lfs`, `ripgrep`. A project may use its own image
-(`.euler-vibe/sandboxes/euler-claude.def`); see the project's `AGENTS.md`/`CLAUDE.md`
+(`.euler-vibe/euler-claude.def`); see the project's `AGENTS.md`/`CLAUDE.md`
 for what it adds and for what the mounted data directories contain.
 
 ## Requesting sandbox changes

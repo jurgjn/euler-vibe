@@ -2,7 +2,7 @@
 
 ## This project
 
-Boltz-2 protein-ligand predictions, inside an `euler-claude` container built from `.euler-vibe/sandboxes/euler-claude.def`.
+Boltz-2 protein-ligand predictions, inside an `euler-claude` container built from `.euler-vibe/euler-claude.def`.
 
 | Path | Contents |
 | --- | --- |
