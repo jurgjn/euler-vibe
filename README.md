@@ -9,6 +9,7 @@ Attempts at sandboxing coding agents on euler with singularity/apptainer, mostly
   - **This repo**, read-only at `$EUVIBE_DIR` with `home/` hidden, so the agent can read the sandbox's own scripts when debugging it.
 
   Additional mount points, e.g. read-only shared data, can be listed in `.euler-vibe/mounts` (see [`example/.euler-vibe/mounts`](example/.euler-vibe/mounts)).
+- **Large data sets are downloaded once.** [`shared/README.md`](shared/README.md) describes shared, read-only copies of public data sets, e.g. the PDB packed into a single squashfs image, that projects can mount instead of downloading them again.
 - **Claude doesn't stop to ask for permission.** It runs with `--dangerously-skip-permissions` for long un-interrupted analysis runs.
 - **You log in once.** Claude's login and settings (`~/.claude` and `~/.claude.json`) are mounted from `home/euler-claude` in this repo. Every project and session shares them, so you don't have to log in again for each session or project.
 - **Claude knows where it runs.** The default global [`CLAUDE.md`](home/euler-claude/.claude/CLAUDE.md), loaded in every project, describes the cluster and the sandbox: which paths are visible, where files go, the software in the image, and the [euler docs](https://docs.hpc.ethz.ch/) to consult.
