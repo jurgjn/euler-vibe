@@ -4,12 +4,12 @@ Public data sets downloaded to `/cluster/work/beltrao/jjaenes-shared` by the Slu
 ```
 apptainer exec --bind /cluster/work/beltrao/jjaenes-shared:/cluster/work/beltrao/jjaenes-shared:ro <image.sif> <command>
 ```
-For `euler-claude`, copy the lines you need from [`mounts`](mounts) into the project's `.euler-vibe/mounts`. One line mounts `foldcomp-dbs/`; the other mounts the PDB squashfs image itself, rather than the directory that holds it, at the image's own path, e.g. `/cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_2026_11_25.sqfs/`. That line is a glob, so it does nothing until an image exists.
+For `euler-claude`, copy the lines you need from [`mounts`](mounts) into the project's `.euler-vibe/mounts`. One line mounts `foldcomp-dbs/`; the other mounts the PDB squashfs image itself, rather than the directory that holds it, at the image's own path, so its files appear under `/cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_2026_11_25.sqfs/`. That line is a glob, so it also mounts any later `rcsb_*.sqfs` image, each at its own path. Binding the whole directory, as above, only shows the image as a file.
 
 | Path | Contents | Size | Status |
 | --- | --- | --- | --- |
 | [`foldcomp-dbs/`](#foldcomp-dbs) | AlphaFold DB v4 predictions in Foldcomp format: Swiss-Prot, human, yeast, *E. coli* | 3.2 GB | Complete, downloaded 2026-11-30 |
-| [`rcsb/`](#rcsb) | PDB subset from PDBe: all current entries as mmCIF, `derived_data/`, `doc/` | ~95 GB | In progress: not in the shared directory yet |
+| [`rcsb/rcsb_2026_11_25.sqfs`](#rcsb) | Squashfs image of a PDB subset from PDBe: all current entries as mmCIF, `derived_data/`, `doc/` | 94 GB | Complete, PDB release of 2026-11-25, downloaded 2026-12-01 |
 
 ## foldcomp-dbs
 
@@ -45,20 +45,23 @@ To add another database, such as `afdb_rep_v4` or `afdb_uniprot_v4`, add it to `
 
 ## rcsb
 
-Subsets of the wwPDB archive, mirrored from PDBe (`rsync.ebi.ac.uk::pub/databases/pdb`). Sizes are from the server on 2026-11-30:
+`rcsb/rcsb_2026_11_25.sqfs` is a read-only squashfs image of subsets of the wwPDB archive, mirrored from PDBe (`rsync.ebi.ac.uk::pub/databases/pdb`) on 2026-12-01. It holds the PDB release of 2026-11-25, the weekly update prepared on 2026-11-20. One image file avoids the quarter of a million small files that would otherwise sit on `/cluster/work`. The image contains:
 
 | Path | Contents | Files | Size |
 | --- | --- | --- | --- |
-| `data/structures/divided/mmCIF/` | Latest version of every current entry, as `xx/1abc.cif.gz`, where `xx` is the middle two characters of the ID. Crystal structures are stored as the asymmetric unit, not as biological assemblies | 263,479 | 93.7 GB |
+| `data/structures/divided/mmCIF/` | Latest version of every current entry, as `xx/1abc.cif.gz`, where `xx` is the middle two characters of the ID, e.g. `hh/4hhb.cif.gz`. Crystal structures are stored as the asymmetric unit, not as biological assemblies | 263,479 | 93.7 GB |
 | `derived_data/` | `pdb_seqres.txt` (sequences of all chains), `pdb_entry_type.txt`, `index/*.idx` (authors, compounds, resolution, ...) | 15 | 0.67 GB |
 | `doc/` | Format descriptions (PDB format, `mmcif_pdbx.dic`), newsletters, revision logs | 466 | 0.41 GB |
-| `data/status/latest` | Only the symlink to the latest weekly update, e.g. `latest -> 20261120` | 1 | |
+| `data/status/latest` | Only the symlink to the weekly update, `latest -> 20261120` | 1 | |
 
-The PDB data are built in two steps:
+The `.cif.gz` files are stored as they are, so the image (94.2 GB) is barely smaller than the files in it (94.8 GB).
+
+Mount the image with `squashfuse /cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_2026_11_25.sqfs <dir>`, or bind it into an apptainer container. For example, this mounts the image's contents at `/pdb`, so that entry 4HHB is at `/pdb/data/structures/divided/mmCIF/hh/4hhb.cif.gz`:
+```
+apptainer exec --bind /cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_2026_11_25.sqfs:/pdb:image-src=/ <image.sif> <command>
+```
+
+The image is built in three steps, run from [`build.ipynb`](rcsb/build.ipynb):
 1. [`rsyncPDB.sbatch`](rcsb/rsyncPDB.sbatch) mirrors the subsets to `/cluster/scratch/$USER/rsyncPDB`. The script is adapted from RCSB's [`rsyncPDB.sh`](https://files.wwpdb.org/pub/pdb/software/rsyncPDB.sh) and runs with `--delete`, so a rerun updates an existing mirror.
-2. [`squashPDB.sbatch`](rcsb/squashPDB.sbatch) packs the mirror into a single read-only squashfs image, `rcsb_<release date>.sqfs` (e.g. `rcsb_2026_11_25.sqfs`), named after the archive release it holds. One image file avoids the quarter of a million small files that would otherwise sit on `/cluster/work`.
-
-Mount the image with `squashfuse rcsb_<release date>.sqfs <dir>`, or bind it into an apptainer container. For example, this mounts the image's contents at `/pdb`:
-```
-apptainer exec --bind /path/to/rcsb_<release date>.sqfs:/pdb:image-src=/ <image.sif> <command>
-```
+2. [`squashPDB.sbatch`](rcsb/squashPDB.sbatch) packs the mirror into `/cluster/scratch/$USER/rcsb_<release date>.sqfs`, named after the archive release it holds.
+3. The image is copied to `/cluster/work/beltrao/jjaenes-shared/rcsb/` with `rclone`, checked against the scratch copy with `md5sum`, and unpacked once in full with `unsquashfs` to check that every file can be read.
