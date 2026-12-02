@@ -18,4 +18,6 @@ singularity:
   #pull: docker://voipmonitor/vllm:lucifer-vllm7c6bbf4-fi3395b41aa8d-dg324aced12c-tk9801a7-cu132-20260609
 
   # https://github.com/ggml-org/llama.cpp/pkgs/container/llama.cpp
+  # CUDA 12.8 build for euler-inkling (server-cuda13 is CUDA 13.5, newer than the rtx_4090 nodes' driver)
+  #pull: docker://ghcr.io/ggml-org/llama.cpp:server-cuda-b12921
   #pull: docker://ghcr.io/ggml-org/llama.cpp:server-cuda13-b11641

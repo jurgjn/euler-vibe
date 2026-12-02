@@ -1,0 +1,56 @@
+{
+  // Use https://huggingface.co/thinkingmachines/Inkling-2-Mini running on localhost served by llama.cpp
+  // pi --provider llamacpp --model "$EUVIBE_SERVED_MODEL_NAME"
+  // llama-server parses Inkling's thinking and tool calls itself (common/parsers/inkling.cpp)
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "llamacpp": {
+      "baseUrl": "$OPENAI_BASE_URL",
+      "api": "openai-completions",
+      "apiKey": "$OPENAI_API_KEY",
+      "models": [
+        {
+          "id": "$EUVIBE_SERVED_MODEL_NAME",
+          "name": "$EUVIBE_SERVED_MODEL_NAME",
+          "reasoning": true,
+          "input": [
+            "text",
+            "image" // llama-server runs with --mmproj
+          ],
+          // The chat template's reasoning_effort, a level or a number from 0.0 to 0.99 (default "high" = 0.9).
+          // "none" (0.0) shortens thinking but does not turn it off; "max" is the same 0.99 as "xhigh"
+          "thinkingLevelMap": {
+            "off": "none",
+            "minimal": "minimal",
+            "low": "low",
+            "medium": "medium",
+            "high": "high",
+            "xhigh": "xhigh",
+            "max": null
+          },
+          "contextWindow": $EUVIBE_PI_CONTEXT_WINDOW,
+          "maxTokens": 32768, // Most providers set the output limit to about an eighth of the context window
+          // https://huggingface.co/unsloth/Inkling-2-Mini-GGUF: temperature 1.0 with no truncation, as in Thinking Machines' evals
+          "samplingParams": {
+            "temperature": 1,
+            "top_p": 1,
+            "top_k": 0,
+            "min_p": 0
+          },
+          "compat": {
+            "thinkingFormat": "chat-template",
+            "chatTemplateKwargs": {
+              // No omitWhenOff: "off" sends "none", as the template's default is "high"
+              "reasoning_effort": {
+                "$var": "thinking.effort"
+              }
+            },
+            "supportsStore": false,
+            "supportsDeveloperRole": false,
+            "supportsLongCacheRetention": false
+          }
+        }
+      ]
+    }
+  }
+}

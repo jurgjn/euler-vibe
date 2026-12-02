@@ -110,6 +110,7 @@ Four skills in [`home/euler-claude/.claude/skills/`](home/euler-claude/.claude/s
 ## Other scripts
 
 - [`euler-qwen27b`](bin/euler-qwen27b): the same setup for [pi](https://github.com/earendil-works/pi) against a locally served Qwen model (`euler-qwen27b help`). Claude's skills, including the [writing skills](#writing-skills), are linked to pi's `~/.pi/agent/skills`
+- [`euler-inkling`](bin/euler-inkling): the same for pi against [Inkling 2 Mini](https://huggingface.co/thinkingmachines/Inkling-2-Mini), served with llama.cpp (`euler-inkling help`)
 - [`euler-sandbox`](bin/euler-sandbox): the container wrapper on its own, e.g. `euler-sandbox exec image.sif bash`
 - [`claude-mobile`](bin/claude-mobile), [`claude-launch`](bin/claude-launch): an earlier Claude Code setup, with an interactive launcher and [Happy](https://github.com/slopus/happy) for remote control
 
