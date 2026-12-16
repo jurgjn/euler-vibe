@@ -4,7 +4,7 @@ Public data sets downloaded to `/cluster/work/beltrao/jjaenes-shared` by the Slu
 ```
 apptainer exec --bind /cluster/work/beltrao/jjaenes-shared:/cluster/work/beltrao/jjaenes-shared:ro <image.sif> <command>
 ```
-For `euler-claude`, copy the lines you need from [`mounts`](mounts) into the project's `.euler-vibe/mounts`. One line mounts `foldcomp-dbs/`; the other mounts the PDB squashfs image itself, rather than the directory that holds it, at the image's own path, so its files appear under `/cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_2026_11_25.sqfs/`. That line is a glob, so it also mounts any later `rcsb_*.sqfs` image, each at its own path. Binding the whole directory, as above, only shows the image as a file.
+For `euler-claude`, copy the lines you need from [`mounts`](mounts) into the project's `.euler-vibe/mounts`. One line mounts `foldcomp-dbs/`; the other mounts the PDB squashfs image itself, rather than the directory that holds it, at the image's own path, so its files appear under `/cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_2026_11_25.sqfs/`. That line is a glob, so it also mounts any later `rcsb_*.sqfs` image, each at its own path. Binding the whole directory, as above, only shows the image as a file, which you can still read in Python (see [rcsb](#rcsb)).
 
 | Path | Contents | Size | Status |
 | --- | --- | --- | --- |
@@ -60,6 +60,18 @@ Mount the image with `squashfuse /cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_
 ```
 apptainer exec --bind /cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_2026_11_25.sqfs:/pdb:image-src=/ <image.sif> <command>
 ```
+
+If you can't mount the image, read files straight from the image in Python with [PySquashfsImage](https://github.com/matteomattei/PySquashfsImage) (`pip install PySquashfsImage zstandard`). This works, for example, inside an `euler-claude` container that binds the whole directory, where the image is only a file and `squashfuse` fails because FUSE isn't available. `zstandard` is needed because the image's metadata is compressed with zstd:
+```python
+import gzip
+from PySquashfsImage import SquashFsImage
+
+image_path = "/cluster/work/beltrao/jjaenes-shared/rcsb/rcsb_2026_11_25.sqfs"
+with SquashFsImage.from_file(image_path) as image:
+    cif = gzip.decompress(image.select("/data/structures/divided/mmCIF/hh/4hhb.cif.gz").read_bytes()).decode()
+    names = [f.name for f in image.select("/data/structures/divided/mmCIF/hh")]  # list a directory
+```
+Paths inside the image start with `/`. Opening the image takes about 2 seconds. In a test, whole directories of entries were read at 150–400 files (45–120 MB) per second. For large files such as `derived_data/pdb_seqres.txt`, `iter_bytes()` reads a file in chunks instead of all at once.
 
 The image is built in three steps, run from [`build.ipynb`](rcsb/build.ipynb):
 1. [`rsyncPDB.sbatch`](rcsb/rsyncPDB.sbatch) mirrors the subsets to `/cluster/scratch/$USER/rsyncPDB`. The script is adapted from RCSB's [`rsyncPDB.sh`](https://files.wwpdb.org/pub/pdb/software/rsyncPDB.sh) and runs with `--delete`, so a rerun updates an existing mirror.
